@@ -1,0 +1,11 @@
+﻿newspaper3k
+vaderSentiment
+textblob
+spacy
+streamlit
+pandas
+matplotlib
+seaborn
+feedparser
+requests
+lxml[html_clean]
