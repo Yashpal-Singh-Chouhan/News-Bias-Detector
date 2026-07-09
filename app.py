@@ -8,6 +8,7 @@ from datetime import datetime
 import os
 import sys
 import subprocess
+from rag import load_index, ask
 
 DB_NAME = "news_bias.db"
 
@@ -32,6 +33,8 @@ h2{color:#ccd6f6!important;border-bottom:2px solid #64ffda;padding-bottom:6px;}
 .live-dot{display:inline-block;width:10px;height:10px;background:#64ffda;border-radius:50%;margin-right:6px;}
 [data-testid="stSidebar"]{background:#161b27!important;border-right:1px solid #3a3f5c;}
 hr{border-color:#3a3f5c!important;}
+.rag-answer{background:#1e2130;border:1px solid #64ffda;border-radius:10px;padding:20px;margin-top:10px;}
+.rag-source{background:#0e1117;border:1px solid #3a3f5c;border-radius:8px;padding:10px;margin-top:8px;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -52,6 +55,10 @@ def load_data():
     except:
         return pd.DataFrame()
 
+@st.cache_resource
+def get_rag_index():
+    return load_index()
+
 def run_scraper():
     scraper_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scraper.py")
     subprocess.Popen(
@@ -69,7 +76,7 @@ with col_btn:
     if st.button("🔄 Refresh", use_container_width=True):
         run_scraper()
         st.cache_data.clear()
-        st.success("✅ Scraper started! 2-3 mins mein naye articles aayenge.")
+        st.success("Scraper started! 2-3 mins mein naye articles aayenge.")
         time.sleep(2)
         st.rerun()
 
@@ -78,7 +85,7 @@ st.markdown("---")
 
 df = load_data()
 if df.empty:
-    st.error("No data. Run `python scraper.py` first.")
+    st.error("No data. Run python scraper.py first.")
     st.stop()
 
 with st.sidebar:
@@ -172,6 +179,44 @@ if filtered["topic"].nunique()>1:
     st.pyplot(fig3); plt.close()
 
 st.markdown("---")
+
+st.markdown("## 🤖 Ask AI — RAG powered Q&A")
+st.markdown("<p style='color:#8892b0;'>Ask anything about how Indian news sources cover different topics. Powered by Groq LLaMA3.</p>", unsafe_allow_html=True)
+
+example_questions = [
+    "How does NDTV compare to The Wire in covering political topics?",
+    "Which source is most biased in covering Kashmir?",
+    "How do different outlets frame economic news?",
+    "Which source uses most subjective language?"
+]
+
+selected_example = st.selectbox("💡 Try an example question", ["Choose an example..."] + example_questions)
+user_question    = st.text_input("Or type your own question", value=selected_example if selected_example != "Choose an example..." else "")
+
+if st.button("🔍 Ask AI", use_container_width=False) and user_question:
+    with st.spinner("AI analyze kar raha hai articles..."):
+        try:
+            index, articles, texts = get_rag_index()
+            answer, sources        = ask(user_question, index, articles, texts)
+            st.markdown(f"""
+            <div class='rag-answer'>
+                <p style='color:#64ffda;font-weight:600;margin-bottom:10px;'>🤖 AI Answer:</p>
+                <p style='color:#ccd6f6;line-height:1.7;'>{answer}</p>
+            </div>""", unsafe_allow_html=True)
+            st.markdown("<p style='color:#8892b0;margin-top:16px;font-weight:600;'>📚 Sources used:</p>", unsafe_allow_html=True)
+            for s in sources[:3]:
+                blabel,bclass = bias_label(s["bias_score"])
+                st.markdown(f"""
+                <div class='rag-source'>
+                    <span class='source-badge badge-{s["source"].replace(" ","")}'>{s["source"]}</span>
+                    <span style='color:#ccd6f6;font-size:0.85rem;margin-left:8px;'>{s["headline"]}</span><br>
+                    <span style='color:#8892b0;font-size:0.8rem;'>Bias: <span class='{bclass}'>{blabel}</span></span>
+                    <a href='{s["url"]}' target='_blank' style='color:#64ffda;font-size:0.8rem;margin-left:12px;'>Read →</a>
+                </div>""", unsafe_allow_html=True)
+        except Exception as e:
+            st.error(f"Error: {e}")
+
+st.markdown("---")
 st.markdown("## 📋 Article Feed")
 sort_by = st.selectbox("Sort by",["Bias Score ↓","Date (newest)","Sentiment ↓"])
 if sort_by=="Bias Score ↓":    display_df=filtered.sort_values("bias_score",ascending=False)
@@ -203,4 +248,4 @@ for _,row in display_df.iloc[start:start+per_page].iterrows():
     </div>""", unsafe_allow_html=True)
 
 st.markdown("---")
-st.markdown("<p style='color:#8892b0;font-size:0.75rem;text-align:center;'>Built with newspaper3k · VADER · TextBlob · spaCy · Streamlit · SQLite | Auto-refreshes every 30 mins</p>", unsafe_allow_html=True)
+st.markdown("<p style='color:#8892b0;font-size:0.75rem;text-align:center;'>Built with newspaper3k · VADER · TextBlob · spaCy · Groq LLaMA3 · FAISS · Streamlit</p>", unsafe_allow_html=True)
